@@ -21,16 +21,17 @@ class Corememory(Operations):
 
   mem = [b"\x00", b"\x00", b"\x00", b"\x00"]
 
-  def __init__(self, serial, trace=False) -> None:
+  def __init__(self, serial, trace=False, foreground=False) -> None:
       super().__init__()
       self.trace = trace
+      self.fg = foreground
       self.serial = Serial(serial, 115200, timeout=0.2, exclusive=True)
       while self.serial.in_waiting == 0: time.sleep(0.1)
       welcome = self.serial.read(1024)
       if not welcome.startswith(b"Welcome! If you're new, try"):
         raise Exception("unexpected greeting. is this a core memory shield?")
       self.readshield()
-      print("READY")
+      print("READY." + ("" if self.fg else " Backgrounding ..."))
 
   # read complete word from shield
   def readshield(self):
@@ -39,11 +40,11 @@ class Corememory(Operations):
     out = self.serial.read(128)
     if m := re.match(b"Core data read: 0x([0-9A-Z]+) .*", out):
       mem = binascii.unhexlify((b"00000000" + m.group(1))[-8:])
-      print(f"RD 0x{mem.hex()}")
+      if self.fg: print(f"RD 0x{mem.hex()}")
       for i in range(len(mem)):
         self.mem[i] = mem[i:i+1]
     else:
-      print(out)
+      if self.fg: print(out)
       raise Exception("couldn't read memory from shield")
 
   # write complete word to shield
@@ -52,7 +53,7 @@ class Corememory(Operations):
       raise ValueError("expected four bytes")
     self.serial.write(b"W")
     hx = b"".join(data).hex()
-    print(f"WR 0x{hx}")
+    if self.fg: print(f"WR 0x{hx}")
     self.serial.write(hx.encode())
     self.serial.flushOutput()
 
@@ -187,7 +188,8 @@ if __name__ == "__main__":
   import argparse
   parser = argparse.ArgumentParser()
   parser.add_argument("--trace", help="enable tracing of all filesystem commands", action="store_true")
+  parser.add_argument("--foreground", "-f", help="keep running in foreground", action="store_true")
   parser.add_argument("corememory", help="path to serial interface of arduino with core memory shield")
   parser.add_argument("mountpoint", help="where to mount the filesystem, duh'")
   args = parser.parse_args()
-  FUSE(Corememory(args.corememory, trace=args.trace), args.mountpoint, foreground=True)
+  FUSE(Corememory(args.corememory, trace=args.trace, foreground=args.foreground), args.mountpoint, foreground=args.foreground)
